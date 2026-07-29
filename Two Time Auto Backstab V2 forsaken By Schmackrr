@@ -1,0 +1,177 @@
+-- Dagger → Back Teleport (Infinite Range + Any Side + 0.8s)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local lp = Players.LocalPlayer
+
+local attachDistance = 2
+local holdTime = 0.8
+
+local isBusy = false
+local daggerHooked = false
+
+local daggerRemote = ReplicatedStorage:WaitForChild("Modules", 5)
+    and ReplicatedStorage.Modules:WaitForChild("Network", 5)
+    and ReplicatedStorage.Modules.Network:WaitForChild("RemoteEvent", 5)
+
+local killerNames = {
+    "Jason", "c00lkidd", "JohnDoe", "1x1x1x1", "Noli", "Slasher",
+    "Nosferatu", "Azure", "coolkid", "coolkidd",
+    "sixer", "Sixer",
+    "666", "guest666", "Guest666",
+    "Doombringer", "Zombie king"
+}
+
+local function isKiller(name)
+    name = string.lower(name or "")
+    for _, k in ipairs(killerNames) do
+        if name == string.lower(k) then return true end
+    end
+    return false
+end
+
+local function getRoot()
+    local char = lp.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getNearestKiller()
+    local myRoot = getRoot()
+    if not myRoot then return nil end
+
+    local nearest = nil
+    local shortest = math.huge
+
+    local killersFolder = workspace:FindFirstChild("Players") and workspace.Players:FindFirstChild("Killers")
+    if killersFolder then
+        for _, killer in ipairs(killersFolder:GetChildren()) do
+            if isKiller(killer.Name) and killer:FindFirstChild("HumanoidRootPart") then
+                local hum = killer:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    local dist = (myRoot.Position - killer.HumanoidRootPart.Position).Magnitude
+                    if dist < shortest then
+                        shortest = dist
+                        nearest = killer
+                    end
+                end
+            end
+        end
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character and isKiller(plr.Character.Name) then
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            local root = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and root then
+                local dist = (myRoot.Position - root.Position).Magnitude
+                if dist < shortest then
+                    shortest = dist
+                    nearest = plr.Character
+                end
+            end
+        end
+    end
+
+    return nearest
+end
+
+local function teleportToBack(killer)
+    if isBusy then return end
+    isBusy = true
+
+    local myRoot = getRoot()
+    local killerRoot = killer:FindFirstChild("HumanoidRootPart")
+    if not myRoot or not killerRoot then
+        isBusy = false
+        return
+    end
+
+    -- Strong clean lock
+    myRoot.Anchored = true
+    myRoot.CanCollide = false
+    myRoot.AssemblyLinearVelocity = Vector3.zero
+    myRoot.AssemblyAngularVelocity = Vector3.zero
+
+    local startTime = tick()
+    local conn
+
+    conn = RunService.RenderStepped:Connect(function()
+        if not myRoot or not myRoot.Parent or not killerRoot or not killerRoot.Parent or (tick() - startTime) >= holdTime then
+            if conn then conn:Disconnect() end
+
+            if myRoot and myRoot.Parent then
+                myRoot.Anchored = false
+                myRoot.CanCollide = true
+                myRoot.AssemblyLinearVelocity = Vector3.zero
+                myRoot.AssemblyAngularVelocity = Vector3.zero
+            end
+            isBusy = false
+            return
+        end
+
+        -- Stay on the back, front facing the killer
+        local behindPos = killerRoot.Position - (killerRoot.CFrame.LookVector * attachDistance)
+        local targetCFrame = CFrame.new(behindPos, killerRoot.Position)
+
+        myRoot.CFrame = targetCFrame
+        myRoot.AssemblyLinearVelocity = killerRoot.AssemblyLinearVelocity
+        myRoot.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    -- Fire dagger while on the back
+    if daggerRemote then
+        pcall(function()
+            daggerRemote:FireServer("Dagger")
+            task.wait(0.02)
+            daggerRemote:FireServer("Activate", "Dagger")
+            daggerRemote:FireServer("Dagger")
+        end)
+    end
+end
+
+local function onDaggerUsed()
+    if isBusy then return end
+
+    local killer = getNearestKiller()
+    if killer then
+        teleportToBack(killer)
+    end
+end
+
+local function hookDaggerButton()
+    if daggerHooked then return end
+
+    pcall(function()
+        local pg = lp:WaitForChild("PlayerGui", 8)
+        local mainUI = pg:WaitForChild("MainUI", 8)
+        local container = mainUI:WaitForChild("AbilityContainer", 5)
+        local btn = container:WaitForChild("Dagger", 5)
+
+        if btn then
+            btn.Activated:Connect(onDaggerUsed)
+            if btn:IsA("GuiButton") then
+                btn.MouseButton1Click:Connect(onDaggerUsed)
+            end
+            daggerHooked = true
+            print("✅ Dagger button hooked")
+        end
+    end)
+end
+
+lp.CharacterAdded:Connect(function()
+    daggerHooked = false
+    isBusy = false
+    task.wait(1.5)
+    hookDaggerButton()
+end)
+
+task.spawn(function()
+    task.wait(2)
+    hookDaggerButton()
+end)
+
+print("✅ Dagger → Back Teleport (Infinite Range)")
+print("   → Works from anywhere on the map")
+print("   → Works from any side of the killer")
+print("   → Teleports to back for 0.8 seconds")
